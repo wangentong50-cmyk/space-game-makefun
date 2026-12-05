@@ -26,25 +26,53 @@ export function stageShot(G, name) {
   const world = G.world;
 
   if (name === 'start') {
-    G.state = 'title';
+    // Cover shot: live flight, not the title screen — the Kestrel thrusting
+    // past Thalassa, scan ring out, log already lived-in. The title screen
+    // stays in the game for real players; it just isn't the cover anymore.
+    G.state = 'playing';
+    G.elapsed = 48;
+    updateWorld(world, 48);
+    world.time = 48;
+    const th = world.planets.find((p) => p.name === 'Thalassa');
+    const py = world.planets.find((p) => p.name === 'Pyrrhos');
+    py.charted = true;
+    ship.x = th.x - 260;
+    ship.y = th.y + 130;
+    ship.vx = 42;
+    ship.vy = -22;
+    face(G, th.x, th.y);
+    G.forceThrust = true;
+    ship.fuel = 96;
+    ship.ore = 3;
+    ship.data = 12;
+    ship.credits = 52;
+    G.oreMinedTotal = 3;
+    G.scanRings.push({ x: ship.x, y: ship.y, r: 180, max: CFG.scanRange, alpha: 0.8 });
+    seedLog(G, [
+      'Launched from Meridian Station — survey the Aurelia system',
+      'Charted Pyrrhos — a lava world, rivers of molten rock',
+      'Scan pulse — Thalassa in range, an ocean world',
+    ]);
+    G.banner = { text: 'STARFALL PROSPECTOR', sub: 'chart the Aurelia system', t: 0.4, dur: 3.2 };
     return;
   }
 
   G.state = 'playing';
 
   if (name === 'orbit') {
-    const m = world.planets.find((p) => p.name === 'Meridian');
     const th = world.planets.find((p) => p.name === 'Thalassa');
     const py = world.planets.find((p) => p.name === 'Pyrrhos');
     py.charted = true;
     th.charted = true;
     const artAn = world.anomalies.find((a) => a.hasArtifact);
     if (artAn) artAn.scanned = true;
-    ship.x = m.x + 170;
-    ship.y = m.y - 120;
+    // Park the ship off Thalassa — the planet the banner announces must be
+    // in frame, not somewhere past the edge of the camera.
+    ship.x = th.x - 240;
+    ship.y = th.y + 140;
     ship.vx = -18;
     ship.vy = 12;
-    face(G, m.x, m.y);
+    face(G, th.x, th.y);
     ship.ore = 8;
     ship.data = 35;
     ship.credits = 86;
@@ -66,8 +94,10 @@ export function stageShot(G, name) {
   if (name === 'mine') {
     const belt = world.belts[0];
     const rock = belt.rocks.find((r) => r.kind === 'ore' && r.yieldLeft > 0);
-    ship.x = rock.x + 46;
-    ship.y = rock.y - 14;
+    // Park just off the rock: close enough to mine, far enough that the
+    // beam reads as a beam instead of hiding under the hull.
+    ship.x = rock.x + 58;
+    ship.y = rock.y - 18;
     ship.vx = 0;
     ship.vy = 0;
     face(G, rock.x, rock.y);
@@ -79,12 +109,16 @@ export function stageShot(G, name) {
     G.forceMine = true;
     G.mining = rock;
     G.mineProgress = 0.55;
-    for (let i = 0; i < 6; i++) {
+    // More, longer-lived particles, sprayed around the rock so the mining
+    // spray is still visible when the frame is captured ~1.2 s after staging.
+    for (let i = 0; i < 20; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const d = rock.size * (0.6 + Math.random() * 1.6);
       G.particles.push({
-        x: rock.x + (Math.random() - 0.5) * rock.size,
-        y: rock.y + (Math.random() - 0.5) * rock.size,
-        vx: (Math.random() - 0.5) * 60, vy: (Math.random() - 0.5) * 60,
-        life: 0.5, max: 0.5, size: 2, color: '#ffd166',
+        x: rock.x + Math.cos(a) * d,
+        y: rock.y + Math.sin(a) * d,
+        vx: Math.cos(a) * 45, vy: Math.sin(a) * 45,
+        life: 2.0, max: 2.0, size: 4, color: '#ffd166',
       });
     }
     seedLog(G, [
@@ -117,8 +151,11 @@ export function stageShot(G, name) {
       if (d < bestD) { an = a; bestD = d; }
     }
     an.scanned = true;
-    ship.x = (an.x + nyx.x) / 2 + 30;
-    ship.y = (an.y + nyx.y) / 2 - 20;
+    // Park the ship close to Nyx (30% of the way from Nyx to the anomaly)
+    // so the ringed planetoid reads as the discovery's subject, with the
+    // anomaly still in frame ahead of the ship.
+    ship.x = nyx.x + (an.x - nyx.x) * 0.3 + 20;
+    ship.y = nyx.y + (an.y - nyx.y) * 0.3 - 14;
     ship.vx = 0;
     ship.vy = 0;
     face(G, an.x, an.y);
