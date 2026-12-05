@@ -54,6 +54,7 @@ function freshRun() {
     score: 0,
     returnHintShown: false,
     forceMine: false,
+    forceThrust: false,
     shot: shotName,
   };
 }
