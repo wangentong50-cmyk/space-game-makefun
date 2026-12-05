@@ -49,6 +49,19 @@ function bar(ctx, x, y, w, h, frac, color, label, value) {
   ctx.fillText(`${label} ${value}`, x + 6, y + h / 2 + 0.5);
 }
 
+export function nextRoute(G) {
+  let best = null;
+  let bestD = Infinity;
+  for (const p of G.world.planets) {
+    if (p.charted) continue;
+    const d = Math.max(0, Math.hypot(G.ship.x - p.x, G.ship.y - p.y) - p.size);
+    if (d < bestD) { best = p; bestD = d; }
+  }
+  if (!best) return 'NEXT: dock at Meridian Station';
+  const fuel = Math.max(1, Math.round((bestD / 200) * CFG.fuelDrain));
+  return `NEXT ${best.name}  ${Math.round(bestD)}u  ~${fuel} fuel`;
+}
+
 export function draw(G) {
   const ctx = G.ctx;
   const W = CFG.canvasW;
@@ -303,19 +316,33 @@ export function draw(G) {
     const sy = toY(ship.y);
     const mx = toX(G.mining.x);
     const my = toY(G.mining.y);
-    ctx.strokeStyle = 'rgba(255, 209, 102, 0.9)';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([6, 4]);
+    // Start the beam at the ship's nose so it isn't hidden under the hull.
+    const bd = Math.hypot(mx - sx, my - sy) || 1;
+    const nx = sx + ((mx - sx) / bd) * 24;
+    const ny = sy + ((my - sy) / bd) * 24;
+    // Wide glow pass, then a solid bright core beam.
+    ctx.strokeStyle = 'rgba(255, 209, 102, 0.5)';
+    ctx.lineWidth = 9;
     ctx.beginPath();
-    ctx.moveTo(sx, sy);
+    ctx.moveTo(nx, ny);
     ctx.lineTo(mx, my);
     ctx.stroke();
-    ctx.setLineDash([]);
-    // Progress ring around the rock.
     ctx.strokeStyle = '#ffd166';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 5;
     ctx.beginPath();
-    ctx.arc(mx, my, G.mining.size + 10, -Math.PI / 2, -Math.PI / 2 + G.mineProgress * Math.PI * 2);
+    ctx.moveTo(nx, ny);
+    ctx.lineTo(mx, my);
+    ctx.stroke();
+    // Progress ring around the rock: faint full ring + thick progress arc.
+    ctx.strokeStyle = 'rgba(255, 209, 102, 0.25)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(mx, my, G.mining.size + 16, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(mx, my, G.mining.size + 16, -Math.PI / 2, -Math.PI / 2 + G.mineProgress * Math.PI * 2);
     ctx.stroke();
   }
 
@@ -348,9 +375,9 @@ export function draw(G) {
   ctx.fillStyle = '#ff9dff';
   ctx.fillText(`${ship.artifacts}/3`, W / 2 + 160, 52);
 
-  // Top-right: clock + mission checklist.
+  // Top-right: clock + mission checklist + NEXT route.
   const charted = world.planets.filter((p) => p.charted).length;
-  panel(ctx, W - 262, 10, 250, 108);
+  panel(ctx, W - 262, 10, 250, 126);
   ctx.fillStyle = COLORS.accent;
   ctx.font = 'bold 15px "Courier New", monospace';
   ctx.textAlign = 'left';
@@ -367,6 +394,12 @@ export function draw(G) {
     ctx.fillStyle = done ? COLORS.good : COLORS.hudText;
     ctx.fillText(`${done ? '✓' : '○'} ${text}`, W - 250, 50 + i * 17);
   });
+  // NEXT: the nearest uncharted planet, its distance and the fuel the trip
+  // should cost at cruise speed (~200 u/s at CFG.fuelDrain) — the route
+  // decision, visible without opening anything.
+  ctx.fillStyle = COLORS.accent;
+  ctx.font = 'bold 12px "Courier New", monospace';
+  ctx.fillText(nextRoute(G), W - 250, 118);
 
   // Discovery log, bottom-left.
   panel(ctx, 12, H - 178, 430, 166);
@@ -465,9 +498,17 @@ export function draw(G) {
 }
 
 function drawShip(ctx, sx, sy, ship, time) {
+  // Soft glow so the ship reads at a glance against the starfield.
+  const glow = ctx.createRadialGradient(sx, sy, 2, sx, sy, 36);
+  glow.addColorStop(0, 'rgba(140, 210, 255, 0.30)');
+  glow.addColorStop(1, 'rgba(140, 210, 255, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(sx - 36, sy - 36, 72, 72);
   ctx.save();
   ctx.translate(sx, sy);
   ctx.rotate(ship.angle);
+  // Visual scale only: CFG.shipRadius and the physics stay untouched.
+  ctx.scale(1.7, 1.7);
   // Engine flame.
   if (ship.thrusting) {
     const len = 20 + Math.sin(time * 40) * 6;
