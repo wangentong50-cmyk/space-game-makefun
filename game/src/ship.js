@@ -93,9 +93,10 @@ export function updateShip(ship, input, world, G, dt) {
   if (input.left()) ship.angle -= CFG.rotateSpeed * dt;
   if (input.right()) ship.angle += CFG.rotateSpeed * dt;
 
-  // Thrust (needs fuel) and braking.
+  // Thrust (needs fuel) and braking. forceThrust is the screenshot stager's
+  // way to hold the engine on for a posed frame (same pattern as forceMine).
   ship.thrusting = false;
-  if (input.thrust() && ship.fuel > 0) {
+  if ((input.thrust() || G.forceThrust) && ship.fuel > 0) {
     ship.vx += Math.cos(ship.angle) * CFG.thrustAccel * dt;
     ship.vy += Math.sin(ship.angle) * CFG.thrustAccel * dt;
     ship.fuel = Math.max(0, ship.fuel - CFG.fuelDrain * dt);
