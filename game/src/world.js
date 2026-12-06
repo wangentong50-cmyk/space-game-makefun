@@ -97,7 +97,7 @@ export function createWorld(seed) {
   }
 
   // Soft nebula clouds, fixed in world space for the background.
-  const nebulaColors = ['rgba(90, 60, 160, 0.20)', 'rgba(30, 120, 160, 0.16)', 'rgba(160, 60, 90, 0.14)'];
+  const nebulaColors = ['rgba(90, 60, 160, 0.30)', 'rgba(30, 120, 160, 0.24)', 'rgba(160, 60, 90, 0.22)'];
   for (let i = 0; i < 6; i++) {
     const a = rng.range(0, Math.PI * 2);
     const d = rng.range(600, 2100);
