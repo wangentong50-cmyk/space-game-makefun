@@ -93,7 +93,25 @@ export function stageShot(G, name) {
 
   if (name === 'mine') {
     const belt = world.belts[0];
-    const rock = belt.rocks.find((r) => r.kind === 'ore' && r.yieldLeft > 0);
+    // Pick an ore rock that puts the sun (world 0,0) either fully in frame
+    // as a backdrop or fully out of it — never a half-disc clipped at the
+    // edge, as the v2 shot had. Sun screen pos when parked by rock r:
+    // sx = 582 - r.x, sy = 378 - r.y (ship at r.x+58, r.y-18, camera centred
+    // on the ship); the disc (r 115) is fully in frame when both are inside
+    // [140, 1140] x [140, 580] with its glow fading past the edge.
+    let rock = null;
+    let bestScore = -Infinity;
+    for (const r of belt.rocks) {
+      if (r.kind !== 'ore' || r.yieldLeft <= 0) continue;
+      const sx = 582 - r.x;
+      const sy = 378 - r.y;
+      let score = 0;
+      if (sx > 140 && sx < 1140 && sy > 140 && sy < 580) score = 2;
+      else if (sx < -420 || sx > 1700 || sy < -420 || sy > 1140) score = 1;
+      score += 0.001 * (1 - Math.abs(r.orbit - belt.orbit) / belt.width);
+      if (score > bestScore) { bestScore = score; rock = r; }
+    }
+    if (!rock) rock = belt.rocks.find((r) => r.kind === 'ore' && r.yieldLeft > 0);
     // Park just off the rock: close enough to mine, far enough that the
     // beam reads as a beam instead of hiding under the hull.
     ship.x = rock.x + 58;
@@ -165,6 +183,19 @@ export function stageShot(G, name) {
     ship.artifacts = 3;
     G.oreMinedTotal = 30;
     G.scanRings.push({ x: an.x, y: an.y, r: 260, max: CFG.scanRange, alpha: 0.7 });
+    // Artifact burst: gold and magenta sparks flying out of the anomaly so
+    // the recovery reads as a moment, not a parked ship. Life 2.2s so the
+    // spray is still bright when the frame is captured ~1.2s after staging.
+    for (let i = 0; i < 26; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const d = 10 + Math.random() * 90;
+      G.particles.push({
+        x: an.x + Math.cos(a) * d,
+        y: an.y + Math.sin(a) * d,
+        vx: Math.cos(a) * 70, vy: Math.sin(a) * 70,
+        life: 2.2, max: 2.2, size: 3, color: i % 2 ? '#ff9dff' : '#ffd166',
+      });
+    }
     const otherArtifacts = world.anomalies.filter((a) => a.hasArtifact && a !== an);
     const firstFound = otherArtifacts[0] ? otherArtifacts[0].id : 1;
     const emptyAn = world.anomalies.find((a) => !a.hasArtifact);
