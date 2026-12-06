@@ -2,13 +2,17 @@
 // minimap, discovery banners and the title / pause / end screens.
 import { CFG, COLORS } from './config.js';
 import { formatClock, missionsComplete } from './scan.js';
+import { drawRoute, routeSummary } from './routes.js';
 import { makeRng } from './random.js';
 
-// Fixed background stars, generated once from a fixed seed.
+// Fixed background stars, generated once from a fixed seed. Three parallax
+// layers, dense enough that no frame is mostly empty black, with a few
+// bright stars (cross sparkle) and warm/cool tints for depth.
 const starLayers = [];
 {
   const rng = makeRng(99);
-  const counts = [90, 60, 36];
+  const counts = [170, 120, 70];
+  const tints = ['#ffffff', '#ffffff', '#cfe8ff', '#ffe9c4', '#ffb3a0'];
   for (let layer = 0; layer < 3; layer++) {
     const stars = [];
     for (let i = 0; i < counts[layer]; i++) {
@@ -16,6 +20,8 @@ const starLayers = [];
         x: rng.range(0, 1600), y: rng.range(0, 900),
         r: rng.range(0.5, 1.4 + layer * 0.5),
         tw: rng.range(0, Math.PI * 2),
+        color: tints[Math.floor(rng.next() * tints.length)],
+        bright: layer === 2 && rng.chance(0.12),
       });
     }
     starLayers.push(stars);
@@ -49,19 +55,6 @@ function bar(ctx, x, y, w, h, frac, color, label, value) {
   ctx.fillText(`${label} ${value}`, x + 6, y + h / 2 + 0.5);
 }
 
-export function nextRoute(G) {
-  let best = null;
-  let bestD = Infinity;
-  for (const p of G.world.planets) {
-    if (p.charted) continue;
-    const d = Math.max(0, Math.hypot(G.ship.x - p.x, G.ship.y - p.y) - p.size);
-    if (d < bestD) { best = p; bestD = d; }
-  }
-  if (!best) return 'NEXT: dock at Meridian Station';
-  const fuel = Math.max(1, Math.round((bestD / 200) * CFG.fuelDrain));
-  return `NEXT ${best.name}  ${Math.round(bestD)}u  ~${fuel} fuel`;
-}
-
 export function draw(G) {
   const ctx = G.ctx;
   const W = CFG.canvasW;
@@ -89,10 +82,23 @@ export function draw(G) {
       if (sy >= 900) sy -= 900;
       const twinkle = 0.55 + 0.45 * Math.sin(world.time * 1.7 + s.tw);
       ctx.globalAlpha = twinkle * (0.45 + layer * 0.25);
-      ctx.fillStyle = layer === 2 ? '#cfe8ff' : '#ffffff';
+      ctx.fillStyle = s.color;
+      ctx.strokeStyle = s.color;
       ctx.beginPath();
       ctx.arc(sx, sy, s.r, 0, Math.PI * 2);
       ctx.fill();
+      // Bright stars get a short cross sparkle so the field has a few
+      // points of light that read at a glance.
+      if (s.bright) {
+        ctx.lineWidth = 1;
+        const l = s.r * 4;
+        ctx.beginPath();
+        ctx.moveTo(sx - l, sy);
+        ctx.lineTo(sx + l, sy);
+        ctx.moveTo(sx, sy - l);
+        ctx.lineTo(sx, sy + l);
+        ctx.stroke();
+      }
     }
   }
   ctx.globalAlpha = 1;
@@ -172,6 +178,43 @@ export function draw(G) {
       ctx.fill();
     }
     ctx.globalAlpha = 1;
+    // Surface marks that read as places: wave arcs on the ocean world,
+    // dune arcs on the desert world, canopy blotches on the jungle world.
+    if (p.kind === 'ocean') {
+      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(sx, sy, p.size * 0.62, 0.3, 2.2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(sx, sy, p.size * 0.38, 3.6, 5.4);
+      ctx.stroke();
+    }
+    if (p.kind === 'desert') {
+      ctx.strokeStyle = 'rgba(125, 79, 34, 0.7)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(sx, sy, p.size * 0.6, 0.8, 2.6);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(sx, sy, p.size * 0.35, 3.9, 5.6);
+      ctx.stroke();
+    }
+    if (p.kind === 'jungle') {
+      ctx.fillStyle = 'rgba(20, 77, 34, 0.65)';
+      for (const [ox, oy, or] of [[-0.3, -0.25, 0.22], [0.3, 0.2, 0.26], [0.05, -0.45, 0.16]]) {
+        ctx.beginPath();
+        ctx.arc(sx + ox * p.size, sy + oy * p.size, or * p.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    if (p.kind === 'dark') {
+      ctx.strokeStyle = 'rgba(168, 159, 208, 0.5)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(sx, sy, p.size * 0.7, 1.2, 3.0);
+      ctx.stroke();
+    }
     // Lava glow on Pyrrhos, ice caps on Glacies.
     if (p.kind === 'lava') {
       ctx.strokeStyle = 'rgba(255, 220, 120, 0.8)';
@@ -346,6 +389,9 @@ export function draw(G) {
     ctx.stroke();
   }
 
+  // --- the planned route (dashed line to the next stop, fuel on the label) ---
+  drawRoute(ctx, G, W, H, toX, toY);
+
   // --- the ship ---
   drawShip(ctx, toX(ship.x), toY(ship.y), ship, world.time);
 
@@ -394,12 +440,12 @@ export function draw(G) {
     ctx.fillStyle = done ? COLORS.good : COLORS.hudText;
     ctx.fillText(`${done ? '✓' : '○'} ${text}`, W - 250, 50 + i * 17);
   });
-  // NEXT: the nearest uncharted planet, its distance and the fuel the trip
-  // should cost at cruise speed (~200 u/s at CFG.fuelDrain) — the route
-  // decision, visible without opening anything.
+  // NEXT: the nearest uncharted stop, its distance and the fuel the trip
+  // should cost at cruise speed — the route decision, visible without
+  // opening anything. (The same route is drawn on the map by drawRoute.)
   ctx.fillStyle = COLORS.accent;
   ctx.font = 'bold 12px "Courier New", monospace';
-  ctx.fillText(nextRoute(G), W - 250, 118);
+  ctx.fillText(routeSummary(G), W - 250, 118);
 
   // Discovery log, bottom-left.
   panel(ctx, 12, H - 178, 430, 166);
