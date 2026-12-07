@@ -113,19 +113,21 @@ export function tryDock(G) {
   if (G.dockCooldown > 0) return;
   G.dockCooldown = 1.0;
   const sold = ship.ore;
-  const earned = sold * CFG.orePrice;
+  const samplesSold = ship.samples;
+  const earned = sold * CFG.orePrice + samplesSold * CFG.samplePrice;
   ship.credits += earned;
   ship.ore = 0;
+  ship.samples = 0;
   const repairCost = Math.ceil((CFG.hullMax - ship.hull) * 0.5);
   const paid = Math.min(repairCost, ship.credits);
   ship.credits -= paid;
   ship.hull = Math.min(CFG.hullMax, ship.hull + paid * 2);
   ship.fuel = CFG.fuelMax;
   G.sfx.dock();
-  G.addLog(`Docked at Meridian Station — refueled, sold ${sold} ore (+${earned} cr), hull repaired`);
+  G.addLog(`Docked at Meridian Station — refueled, sold ${sold} ore + ${samplesSold} samples (+${earned} cr)`);
   if (missionsComplete(G)) {
     G.state = 'victory';
-    G.score = Math.round(ship.credits + ship.data * 2 + ship.artifacts * 150 + ship.hull + ship.fuel);
+    G.score = Math.round(ship.credits + ship.data * 2 + ship.artifacts * 150 + G.samplesTotal * 25 + ship.hull + ship.fuel);
     G.sfx.chime();
   } else {
     G.banner = { text: 'DOCKED — MERIDIAN STATION', sub: `Refueled · sold ${sold} ore (+${earned} cr) · hull ${Math.round(ship.hull)}%`, t: 0, dur: 3.0 };
