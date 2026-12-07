@@ -1,11 +1,13 @@
 // Deterministic screenshot staging for ?shot=.
 // Each shot poses the live game (never a fake image) at a readable, busy moment:
-// start = title screen, orbit = mid-scan near Meridian, mine = actively mining,
+// start = the big Kestrel slingshotting past Meridian Station toward Verdania,
+// landing = rover sampling on Verdania's surface, mine = actively mining,
 // discovery = artifact found near Nyx with a full log. All positions derive from
 // the seeded world, so the same seed always stages the same frame.
 import { CFG } from './config.js';
 import { formatClock } from './scan.js';
 import { updateWorld } from './world.js';
+import { tryLandOnPlanet, collectSurfaceSample } from './landing.js';
 
 function seedLog(G, texts) {
   // Spread the entries over the last few Sols so the log looks lived-in.
@@ -26,68 +28,82 @@ export function stageShot(G, name) {
   const world = G.world;
 
   if (name === 'start') {
-    // Cover shot: live flight, not the title screen — the Kestrel thrusting
-    // past Thalassa, scan ring out, log already lived-in. The title screen
-    // stays in the game for real players; it just isn't the cover anymore.
+    // Cover shot: at t=280 Verdania, Meridian, Meridian Station, an artifact
+    // anomaly and both belts' rocks share one frame. The Kestrel skims
+    // Meridian tangentially at speed, so the real gravity code fires the
+    // slingshot boost (label, arc and log line) as the frame settles, with
+    // the dashed route on to uncharted Verdania and [L] LAND in the prompts.
     G.state = 'playing';
-    G.elapsed = 48;
-    updateWorld(world, 48);
-    world.time = 48;
-    const th = world.planets.find((p) => p.name === 'Thalassa');
-    const py = world.planets.find((p) => p.name === 'Pyrrhos');
-    py.charted = true;
-    ship.x = th.x - 260;
-    ship.y = th.y + 130;
-    ship.vx = 42;
-    ship.vy = -22;
-    face(G, th.x, th.y);
+    G.elapsed = 280;
+    updateWorld(world, 280);
+    world.time = 280;
+    const meridian = world.planets.find((p) => p.name === 'Meridian');
+    for (const n of ['Pyrrhos', 'Thalassa', 'Meridian']) {
+      world.planets.find((p) => p.name === n).charted = true;
+    }
+    meridian.landed = true;
+    meridian.samplesTaken = [0, 2];
+    ship.x = meridian.x - 150;
+    ship.y = meridian.y + 118;
+    // Tangential to Meridian at 108 u/s: a skim, not a dive.
+    ship.vx = -66;
+    ship.vy = -85;
+    ship.angle = Math.atan2(ship.vy, ship.vx);
     G.forceThrust = true;
-    ship.fuel = 96;
-    ship.ore = 3;
-    ship.data = 12;
-    ship.credits = 52;
-    G.oreMinedTotal = 3;
-    G.scanRings.push({ x: ship.x, y: ship.y, r: 180, max: CFG.scanRange, alpha: 0.8 });
+    ship.fuel = 82;
+    ship.ore = 18;
+    ship.data = 86;
+    ship.credits = 132;
+    ship.artifacts = 1;
+    ship.samples = 2;
+    G.samplesTotal = 3;
+    G.oreMinedTotal = 18;
+    G.scanRings.push({ x: ship.x, y: ship.y, r: 165, max: CFG.scanRange, alpha: 0.75 });
     seedLog(G, [
-      'Launched from Meridian Station — survey the Aurelia system',
-      'Charted Pyrrhos — a lava world, rivers of molten rock',
-      'Scan pulse — Thalassa in range, an ocean world',
+      'Charted Thalassa — an ocean world, endless blue seas',
+      'Landed on Meridian — first touchdown, +6 data',
+      'Sample: ruin shard from Meridian (2/4, +8 data)',
+      'Scan pulse — Verdania in range, a jungle world',
     ]);
-    G.banner = { text: 'STARFALL PROSPECTOR', sub: 'chart the Aurelia system', t: 0.4, dur: 3.2 };
+    G.banner = { text: 'STARFALL PROSPECTOR', sub: 'scan · slingshot · land · sample the Aurelia system', t: 0.4, dur: 3.2 };
     return;
   }
 
   G.state = 'playing';
 
-  if (name === 'orbit') {
-    const th = world.planets.find((p) => p.name === 'Thalassa');
-    const py = world.planets.find((p) => p.name === 'Pyrrhos');
-    py.charted = true;
-    th.charted = true;
-    const artAn = world.anomalies.find((a) => a.hasArtifact);
-    if (artAn) artAn.scanned = true;
-    // Park the ship off Thalassa — the planet the banner announces must be
-    // in frame, not somewhere past the edge of the camera.
-    ship.x = th.x - 240;
-    ship.y = th.y + 140;
-    ship.vx = -18;
-    ship.vy = 12;
-    face(G, th.x, th.y);
-    ship.ore = 8;
-    ship.data = 35;
-    ship.credits = 86;
+  if (name === 'landing') {
+    // Surface shot, staged through the real mechanic: chart Verdania, park
+    // in landing range, press the same code path L uses, collect the sample
+    // beside the rover's start, then drive the rover up to the next site so
+    // the frame shows lander, rover, a planted flag, glowing samples,
+    // field notes and the collect prompt all at once.
+    G.elapsed = 196;
+    updateWorld(world, 196);
+    world.time = 196;
+    const verdania = world.planets.find((p) => p.name === 'Verdania');
+    for (const n of ['Pyrrhos', 'Thalassa', 'Verdania']) {
+      world.planets.find((p) => p.name === n).charted = true;
+    }
+    ship.x = verdania.x - 150;
+    ship.y = verdania.y + 90;
+    ship.vx = 0;
+    ship.vy = 0;
+    ship.fuel = 74;
+    ship.ore = 16;
+    ship.data = 66;
+    ship.credits = 118;
     ship.artifacts = 1;
-    G.oreMinedTotal = 12;
-    G.elapsed = 96;
-    G.scanRings.push({ x: ship.x, y: ship.y, r: 210, max: CFG.scanRange, alpha: 0.75 });
+    G.oreMinedTotal = 16;
     seedLog(G, [
-      'Launched from Meridian Station — survey the Aurelia system',
-      'Charted Pyrrhos — a lava world, rivers of molten rock',
-      'Charted Thalassa — an ocean world, endless blue seas',
-      'Mined 1 ore (12/30 for the contract)',
-      `Artifact recovered at anomaly ${artAn ? artAn.id : 1} (1/3)`,
+      'Charted Verdania — a jungle world, green canopy from orbit',
+      'Slingshot around Meridian — +38 u/s, no fuel burned',
+      'Mined 1 ore (16/30 for the contract)',
     ]);
-    G.banner = { text: 'DISCOVERED: THALASSA', sub: 'an ocean world, endless blue seas', t: 0.4, dur: 3.2 };
+    tryLandOnPlanet(G);
+    collectSurfaceSample(G);
+    G.surface.roverX = 118;
+    G.surface.facing = 1;
+    if (G.banner) G.banner.t = 0.4;
     return;
   }
 
@@ -96,15 +112,28 @@ export function stageShot(G, name) {
     // Pick an ore rock that puts the sun (world 0,0) either fully in frame
     // as a backdrop or fully out of it — never a half-disc clipped at the
     // edge, as the v2 shot had. Sun screen pos when parked by rock r:
-    // sx = 582 - r.x, sy = 378 - r.y (ship at r.x+58, r.y-18, camera centred
-    // on the ship); the disc (r 115) is fully in frame when both are inside
-    // [140, 1140] x [140, 580] with its glow fading past the edge.
+    // sx = 540 - r.x, sy = 388 - r.y (ship at r.x+100, r.y-28, camera
+    // centred on the ship, far enough out that the big hull and the mining
+    // beam both read); the disc (r 115) is fully in frame when both are
+    // inside [140, 1140] x [140, 580] with its glow fading past the edge.
     let rock = null;
     let bestScore = -Infinity;
     for (const r of belt.rocks) {
       if (r.kind !== 'ore' || r.yieldLeft <= 0) continue;
-      const sx = 582 - r.x;
-      const sy = 378 - r.y;
+      // The staged rock must be the nearest rock to the parked ship, or
+      // updateMining will retarget the beam onto a closer ice rock.
+      const px = r.x + 100;
+      const py = r.y - 28;
+      let nearestOther = Infinity;
+      for (const belt2 of world.belts) {
+        for (const other of belt2.rocks) {
+          if (other === r || other.yieldLeft <= 0) continue;
+          nearestOther = Math.min(nearestOther, Math.hypot(other.x - px, other.y - py));
+        }
+      }
+      if (nearestOther < 118) continue;
+      const sx = 540 - r.x;
+      const sy = 388 - r.y;
       let score = 0;
       if (sx > 140 && sx < 1140 && sy > 140 && sy < 580) score = 2;
       else if (sx < -420 || sx > 1700 || sy < -420 || sy > 1140) score = 1;
@@ -114,19 +143,25 @@ export function stageShot(G, name) {
     if (!rock) rock = belt.rocks.find((r) => r.kind === 'ore' && r.yieldLeft > 0);
     // Park just off the rock: close enough to mine, far enough that the
     // beam reads as a beam instead of hiding under the hull.
-    ship.x = rock.x + 58;
-    ship.y = rock.y - 18;
+    ship.x = rock.x + 100;
+    ship.y = rock.y - 28;
     ship.vx = 0;
     ship.vy = 0;
     face(G, rock.x, rock.y);
+    for (const n of ['Pyrrhos', 'Thalassa']) {
+      world.planets.find((p) => p.name === n).charted = true;
+    }
     ship.ore = 14;
-    ship.data = 20;
+    ship.data = 44;
     ship.credits = 64;
+    ship.artifacts = 1;
+    ship.samples = 1;
+    G.samplesTotal = 1;
     G.oreMinedTotal = 14;
     G.elapsed = 150;
     G.forceMine = true;
     G.mining = rock;
-    G.mineProgress = 0.55;
+    G.mineProgress = 0.25;
     // More, longer-lived particles, sprayed around the rock so the mining
     // spray is still visible when the frame is captured ~1.2 s after staging.
     for (let i = 0; i < 20; i++) {
@@ -169,18 +204,23 @@ export function stageShot(G, name) {
       if (d < bestD) { an = a; bestD = d; }
     }
     an.scanned = true;
-    // Park the ship close to Nyx (30% of the way from Nyx to the anomaly)
-    // so the ringed planetoid reads as the discovery's subject, with the
-    // anomaly still in frame ahead of the ship.
-    ship.x = nyx.x + (an.x - nyx.x) * 0.3 + 20;
-    ship.y = nyx.y + (an.y - nyx.y) * 0.3 - 14;
-    ship.vx = 0;
-    ship.vy = 0;
-    face(G, an.x, an.y);
+    // Park the ship off Nyx (48% of the way to the anomaly, clear of the
+    // ring) moving tangentially at skim speed, so Nyx's gravity fires the
+    // slingshot as the frame settles and the big hull has room to read.
+    ship.x = nyx.x + (an.x - nyx.x) * 0.48 + 20;
+    ship.y = nyx.y + (an.y - nyx.y) * 0.48 - 14;
+    const rx = ship.x - nyx.x;
+    const ry = ship.y - nyx.y;
+    const rd = Math.hypot(rx, ry) || 1;
+    ship.vx = (-ry / rd) * 96;
+    ship.vy = (rx / rd) * 96;
+    ship.angle = Math.atan2(ship.vy, ship.vx);
     ship.ore = 22;
     ship.data = 120;
     ship.credits = 214;
     ship.artifacts = 3;
+    ship.samples = 2;
+    G.samplesTotal = 6;
     G.oreMinedTotal = 30;
     G.scanRings.push({ x: an.x, y: an.y, r: 260, max: CFG.scanRange, alpha: 0.7 });
     // Artifact burst: gold and magenta sparks flying out of the anomaly so
@@ -200,8 +240,8 @@ export function stageShot(G, name) {
     const firstFound = otherArtifacts[0] ? otherArtifacts[0].id : 1;
     const emptyAn = world.anomalies.find((a) => !a.hasArtifact);
     seedLog(G, [
-      'Charted Verdania — a jungle world, green canopy from orbit',
-      'Charted Nyx — a dark ringed planetoid at the edge of the system',
+      'Sample: seed pod from Verdania (3/4, +8 data)',
+      'Charted Nyx — dark ringed planetoid',
       `Artifact recovered at anomaly ${firstFound} (2/3)`,
       'Mined 1 ore (30/30 for the contract)',
       `Anomaly ${emptyAn ? emptyAn.id : 4} scanned — empty echo, +5 data`,
