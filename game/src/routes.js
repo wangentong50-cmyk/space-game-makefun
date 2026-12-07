@@ -112,8 +112,8 @@ export function drawRoute(ctx, G, W, H, toX, toY) {
     ey = sy + dy * k;
   }
   // Start at the ship's nose so the line never hides under the hull.
-  const bx = sx + ux * 26;
-  const by = sy + uy * 26;
+  const bx = sx + ux * 62;
+  const by = sy + uy * 62;
 
   // Animated dashes: the march direction reads as "fly this way".
   const dashOffset = -(G.world.time * 26) % 14;
