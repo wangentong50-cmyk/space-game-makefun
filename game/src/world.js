@@ -35,6 +35,8 @@ export function createWorld(seed) {
       x: 0,
       y: 0,
       charted: false,
+      landed: false,
+      samplesTaken: [],
       craters,
     });
   }
