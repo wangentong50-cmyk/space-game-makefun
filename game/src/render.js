@@ -3,6 +3,8 @@
 import { CFG, COLORS } from './config.js';
 import { formatClock, missionsComplete } from './scan.js';
 import { drawRoute, routeSummary } from './routes.js';
+import { drawGravityWellsAndSlingshotArc } from './gravity.js';
+import { drawPlanetSurface, landingPrompt } from './landing.js';
 import { makeRng } from './random.js';
 
 // Fixed background stars, generated once from a fixed seed. Three parallax
@@ -59,6 +61,11 @@ export function draw(G) {
   const ctx = G.ctx;
   const W = CFG.canvasW;
   const H = CFG.canvasH;
+  // Landed: the surface scene is a whole different frame (see landing.js).
+  if (G.state === 'surface' && G.surface) {
+    drawPlanetSurface(ctx, G, W, H);
+    return;
+  }
   const ship = G.ship;
   const world = G.world;
   const camX = ship.x - W / 2;
@@ -169,6 +176,37 @@ export function draw(G) {
     ctx.beginPath();
     ctx.arc(sx, sy, p.size, 0, Math.PI * 2);
     ctx.fill();
+    // Surface texture clipped to the disc: latitude bands, continent
+    // blotches seeded by the crater field, and drifting cloud streaks, so
+    // the planet reads as a place with weather, not a flat coloured ball.
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(sx, sy, p.size, 0, Math.PI * 2);
+    ctx.clip();
+    for (let band = -3; band <= 3; band++) {
+      ctx.fillStyle = band % 2 ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.12)';
+      ctx.fillRect(sx - p.size, sy + band * p.size * 0.26 - p.size * 0.1, p.size * 2, p.size * 0.17);
+    }
+    ctx.fillStyle = p.dark;
+    ctx.globalAlpha = 0.22;
+    for (const c of p.craters) {
+      ctx.beginPath();
+      ctx.ellipse(sx + c.x * 1.25, sy + c.y * 1.1, c.r * 1.6, c.r * 1.0, c.x * 0.02, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    if (p.kind === 'ocean' || p.kind === 'jungle' || p.kind === 'desert' || p.kind === 'ice') {
+      ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+      ctx.lineWidth = 3;
+      for (let i = 0; i < 4; i++) {
+        const cy = sy - p.size * 0.55 + i * p.size * 0.36;
+        const drift = Math.sin(world.time * 0.12 + i * 1.9 + p.orbit) * p.size * 0.14;
+        ctx.beginPath();
+        ctx.ellipse(sx + drift, cy, p.size * (0.42 - i * 0.05), p.size * 0.09, 0, 0.15, Math.PI - 0.15);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
     // Craters / surface marks.
     ctx.fillStyle = p.dark;
     ctx.globalAlpha = 0.5;
@@ -232,6 +270,35 @@ export function draw(G) {
       ctx.ellipse(sx, sy - p.size * 0.82, p.size * 0.5, p.size * 0.16, 0, 0, Math.PI * 2);
       ctx.fill();
     }
+    // Terminator: the night side falls away from Aurelia, and a bright
+    // atmosphere rim catches the light on the sunward edge.
+    {
+      const lx = toX(0) - sx;
+      const ly = toY(0) - sy;
+      const ld = Math.hypot(lx, ly) || 1;
+      const ux = lx / ld;
+      const uy = ly / ld;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(sx, sy, p.size, 0, Math.PI * 2);
+      ctx.clip();
+      const night = ctx.createLinearGradient(
+        sx + ux * p.size, sy + uy * p.size, sx - ux * p.size, sy - uy * p.size);
+      night.addColorStop(0, 'rgba(2,4,18,0)');
+      night.addColorStop(0.55, 'rgba(2,4,18,0.18)');
+      night.addColorStop(1, 'rgba(2,4,18,0.66)');
+      ctx.fillStyle = night;
+      ctx.fillRect(sx - p.size, sy - p.size, p.size * 2, p.size * 2);
+      ctx.restore();
+      ctx.strokeStyle = p.light;
+      ctx.globalAlpha = 0.85;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      const sunAngle = Math.atan2(uy, ux);
+      ctx.arc(sx, sy, p.size + 1.5, sunAngle - 1.15, sunAngle + 1.15);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
     // Rings for Nyx.
     if (p.ringed) {
       ctx.strokeStyle = 'rgba(200, 190, 240, 0.75)';
@@ -245,11 +312,19 @@ export function draw(G) {
       ctx.ellipse(sx, sy, p.size * 2.2, p.size * 0.66, -0.35, 0, Math.PI * 2);
       ctx.stroke();
     }
-    // Name label (charted planets get a check).
-    ctx.fillStyle = p.charted ? COLORS.good : '#ffffff';
+    // Name label on a dark chip (charted planets get a check and their
+    // kind), readable over stars, nebulae and the gravity-well ring.
+    const label = p.charted ? `✓ ${p.name.toUpperCase()} · ${p.kind.toUpperCase()}` : p.name.toUpperCase();
     ctx.font = 'bold 14px "Courier New", monospace';
+    const lw = ctx.measureText(label).width + 16;
+    ctx.fillStyle = 'rgba(6,14,26,0.78)';
+    ctx.beginPath();
+    ctx.roundRect(sx - lw / 2, sy + p.size + 7, lw, 21, 6);
+    ctx.fill();
+    ctx.fillStyle = p.charted ? COLORS.good : '#ffffff';
     ctx.textAlign = 'center';
-    ctx.fillText(p.charted ? `✓ ${p.name}` : p.name, sx, sy + p.size + 20);
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, sx, sy + p.size + 18);
   }
 
   // --- Meridian Station ---
@@ -258,22 +333,63 @@ export function draw(G) {
     const sx = toX(st.x);
     const sy = toY(st.y);
     const near = Math.hypot(ship.x - st.x, ship.y - st.y) < CFG.dockRange + 120;
+    // A proper station: rotating habitat ring, solar wings, lit windows
+    // and a blinking docking beacon, big enough to read as a place.
     ctx.save();
     ctx.translate(sx, sy);
+    ctx.fillStyle = '#2a6ab5';
+    ctx.strokeStyle = '#9fc6e8';
+    ctx.lineWidth = 1.5;
+    for (const dir of [-1, 1]) {
+      ctx.fillRect(dir * 34 - (dir < 0 ? 34 : 0), -9, 34, 18);
+      ctx.strokeRect(dir * 34 - (dir < 0 ? 34 : 0), -9, 34, 18);
+      ctx.beginPath();
+      ctx.moveTo(dir * 34, -9);
+      ctx.lineTo(dir * 34, 9);
+      ctx.moveTo(dir * 51, -9);
+      ctx.lineTo(dir * 51, 9);
+      ctx.stroke();
+    }
     ctx.rotate(world.time * 0.25);
-    ctx.strokeStyle = near ? COLORS.accent : '#9fc6e8';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(-16, -16, 32, 32);
+    ctx.strokeStyle = near ? COLORS.accent : '#cfe8ff';
+    ctx.lineWidth = 5;
     ctx.beginPath();
-    ctx.arc(0, 0, 24, 0, Math.PI * 2);
+    ctx.arc(0, 0, 27, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.fillStyle = '#d8f0ff';
-    ctx.fillRect(-5, -5, 10, 10);
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 8, Math.sin(a) * 8);
+      ctx.lineTo(Math.cos(a) * 27, Math.sin(a) * 27);
+      ctx.stroke();
+    }
     ctx.restore();
-    ctx.fillStyle = near ? COLORS.accent : '#d8f0ff';
+    ctx.fillStyle = '#e8f1f8';
+    ctx.strokeStyle = '#5a7ea6';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffd166';
+    for (const [wx, wy] of [[-6, -4], [5, -5], [-3, 5], [7, 4]]) ctx.fillRect(sx + wx, sy + wy, 3, 3);
+    if (Math.floor(world.time * 2) % 2 === 0) {
+      ctx.fillStyle = '#7dff9e';
+      ctx.beginPath();
+      ctx.arc(sx, sy - 34, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.font = 'bold 13px "Courier New", monospace';
+    const sw = ctx.measureText('MERIDIAN STATION').width + 16;
+    ctx.fillStyle = 'rgba(6,14,26,0.78)';
+    ctx.beginPath();
+    ctx.roundRect(sx - sw / 2, sy - 62, sw, 21, 6);
+    ctx.fill();
+    ctx.fillStyle = near ? COLORS.accent : '#d8f0ff';
     ctx.textAlign = 'center';
-    ctx.fillText('MERIDIAN STATION', sx, sy - 36);
+    ctx.textBaseline = 'middle';
+    ctx.fillText('MERIDIAN STATION', sx, sy - 51);
   }
 
   // --- asteroids ---
@@ -361,8 +477,8 @@ export function draw(G) {
     const my = toY(G.mining.y);
     // Start the beam at the ship's nose so it isn't hidden under the hull.
     const bd = Math.hypot(mx - sx, my - sy) || 1;
-    const nx = sx + ((mx - sx) / bd) * 24;
-    const ny = sy + ((my - sy) / bd) * 24;
+    const nx = sx + ((mx - sx) / bd) * 56;
+    const ny = sy + ((my - sy) / bd) * 56;
     // Wide glow pass, then a solid bright core beam.
     ctx.strokeStyle = 'rgba(255, 209, 102, 0.5)';
     ctx.lineWidth = 9;
@@ -389,7 +505,8 @@ export function draw(G) {
     ctx.stroke();
   }
 
-  // --- the planned route (dashed line to the next stop, fuel on the label) ---
+  // --- gravity wells, the slingshot arc, and the planned route ---
+  drawGravityWellsAndSlingshotArc(ctx, G, W, H, toX, toY);
   drawRoute(ctx, G, W, H, toX, toY);
 
   // --- the ship ---
@@ -403,27 +520,30 @@ export function draw(G) {
   bar(ctx, 22, 44, 280, 16, ship.hull / CFG.hullMax, ship.hull < 30 ? COLORS.bad : '#7dff9e', 'HULL', `${Math.round(ship.hull)}`);
 
   // Top-center: resources.
-  panel(ctx, W / 2 - 210, 10, 420, 64);
+  panel(ctx, W / 2 - 250, 10, 500, 64);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = COLORS.hudDim;
   ctx.font = 'bold 11px "Courier New", monospace';
-  ctx.fillText('ORE', W / 2 - 150, 24);
-  ctx.fillText('DATA', W / 2 - 50, 24);
-  ctx.fillText('CREDITS', W / 2 + 60, 24);
-  ctx.fillText('ARTIFACTS', W / 2 + 160, 24);
+  ctx.fillText('ORE', W / 2 - 195, 24);
+  ctx.fillText('DATA', W / 2 - 100, 24);
+  ctx.fillText('CREDITS', W / 2, 24);
+  ctx.fillText('SAMPLES', W / 2 + 105, 24);
+  ctx.fillText('ARTIFACTS', W / 2 + 198, 24);
   ctx.fillStyle = COLORS.hudText;
-  ctx.font = 'bold 26px "Courier New", monospace';
-  ctx.fillText(String(ship.ore), W / 2 - 150, 52);
-  ctx.fillText(String(ship.data), W / 2 - 50, 52);
+  ctx.font = 'bold 25px "Courier New", monospace';
+  ctx.fillText(String(ship.ore), W / 2 - 195, 52);
+  ctx.fillText(String(ship.data), W / 2 - 100, 52);
   ctx.fillStyle = COLORS.accent;
-  ctx.fillText(`${ship.credits} cr`, W / 2 + 60, 52);
+  ctx.fillText(`${ship.credits} cr`, W / 2, 52);
+  ctx.fillStyle = '#8fe388';
+  ctx.fillText(String(ship.samples), W / 2 + 105, 52);
   ctx.fillStyle = '#ff9dff';
-  ctx.fillText(`${ship.artifacts}/3`, W / 2 + 160, 52);
+  ctx.fillText(`${ship.artifacts}/3`, W / 2 + 198, 52);
 
   // Top-right: clock + mission checklist + NEXT route.
   const charted = world.planets.filter((p) => p.charted).length;
-  panel(ctx, W - 262, 10, 250, 126);
+  panel(ctx, W - 262, 10, 250, 143);
   ctx.fillStyle = COLORS.accent;
   ctx.font = 'bold 15px "Courier New", monospace';
   ctx.textAlign = 'left';
@@ -434,6 +554,7 @@ export function draw(G) {
     [`Chart planets  ${charted}/6`, charted >= 6],
     [`Find artifacts  ${ship.artifacts}/3`, ship.artifacts >= 3],
     [`Mine ore  ${G.oreMinedTotal}/${CFG.oreGoal}`, G.oreMinedTotal >= CFG.oreGoal],
+    [`Land & sample planets  ${G.samplesTotal}`, G.samplesTotal >= 4],
     ['Dock at Meridian Station', missionsComplete(G)],
   ];
   missions.forEach(([text, done], i) => {
@@ -445,7 +566,7 @@ export function draw(G) {
   // opening anything. (The same route is drawn on the map by drawRoute.)
   ctx.fillStyle = COLORS.accent;
   ctx.font = 'bold 12px "Courier New", monospace';
-  ctx.fillText(routeSummary(G), W - 250, 118);
+  ctx.fillText(routeSummary(G), W - 250, 135);
 
   // Discovery log, bottom-left.
   panel(ctx, 12, H - 178, 430, 166);
@@ -484,6 +605,8 @@ export function draw(G) {
     if (G.scanCooldown <= 0) prompts.push('[E] SCAN');
     if (nearRock) prompts.push('[HOLD SPACE] MINE');
     if (dStation < CFG.dockRange) prompts.push('[Q] DOCK');
+    const landPrompt = landingPrompt(G);
+    if (landPrompt) prompts.push(landPrompt);
     if (ship.fuel <= 0) prompts.push('[R] RESCUE TOW −25 cr');
     prompts.push('[P] PAUSE');
   }
@@ -543,58 +666,152 @@ export function draw(G) {
   if (G.state === 'victory') drawVictory(ctx, G, W, H);
 }
 
+// The Kestrel, drawn big enough to be the hero of every frame: swept
+// wings with nav lights, twin engine nacelles with long flames, a shaded
+// hull, glass cockpit, cargo pods and the ship's name along the spine.
 function drawShip(ctx, sx, sy, ship, time) {
-  // Soft glow so the ship reads at a glance against the starfield.
-  const glow = ctx.createRadialGradient(sx, sy, 2, sx, sy, 36);
+  const glow = ctx.createRadialGradient(sx, sy, 4, sx, sy, 92);
   glow.addColorStop(0, 'rgba(140, 210, 255, 0.30)');
   glow.addColorStop(1, 'rgba(140, 210, 255, 0)');
   ctx.fillStyle = glow;
-  ctx.fillRect(sx - 36, sy - 36, 72, 72);
+  ctx.fillRect(sx - 92, sy - 92, 184, 184);
   ctx.save();
   ctx.translate(sx, sy);
   ctx.rotate(ship.angle);
-  // Visual scale only: CFG.shipRadius and the physics stay untouched.
-  ctx.scale(1.7, 1.7);
-  // Engine flame.
+  // Twin engine flames, flickering, longer than the hull is wide.
   if (ship.thrusting) {
-    const len = 20 + Math.sin(time * 40) * 6;
-    const fg = ctx.createLinearGradient(-10, 0, -10 - len, 0);
-    fg.addColorStop(0, 'rgba(255, 220, 120, 0.95)');
-    fg.addColorStop(1, 'rgba(255, 90, 20, 0)');
-    ctx.fillStyle = fg;
+    for (const ey of [-17, 17]) {
+      const len = 58 + Math.sin(time * 42 + ey) * 13;
+      const fg = ctx.createLinearGradient(-38, ey, -38 - len, ey);
+      fg.addColorStop(0, 'rgba(255, 240, 180, 0.98)');
+      fg.addColorStop(0.4, 'rgba(255, 170, 60, 0.85)');
+      fg.addColorStop(1, 'rgba(255, 80, 20, 0)');
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.moveTo(-38, ey - 8);
+      ctx.lineTo(-38 - len, ey);
+      ctx.lineTo(-38, ey + 8);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  // Swept wings with gold tips.
+  for (const dir of [-1, 1]) {
+    const wing = ctx.createLinearGradient(0, 0, -30, dir * 52);
+    wing.addColorStop(0, '#b9d2e8');
+    wing.addColorStop(1, '#5a7ea6');
+    ctx.fillStyle = wing;
+    ctx.strokeStyle = '#33506e';
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(-10, -5);
-    ctx.lineTo(-10 - len, 0);
-    ctx.lineTo(-10, 5);
+    ctx.moveTo(14, dir * 10);
+    ctx.lineTo(-34, dir * 52);
+    ctx.lineTo(-44, dir * 50);
+    ctx.lineTo(-26, dir * 14);
     ctx.closePath();
     ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffd166';
+    ctx.beginPath();
+    ctx.moveTo(-34, dir * 52);
+    ctx.lineTo(-44, dir * 50);
+    ctx.lineTo(-38, dir * 38);
+    ctx.closePath();
+    ctx.fill();
+    // Nav lights: red to port, green to starboard, blinking.
+    if (Math.floor(time * 2.4) % 2 === 0) {
+      ctx.fillStyle = dir < 0 ? '#ff6b6b' : '#7dff9e';
+      ctx.beginPath();
+      ctx.arc(-39, dir * 50, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
-  // Hull: dart-shaped survey ship.
-  ctx.fillStyle = '#dfe9f5';
-  ctx.strokeStyle = '#5a7ea6';
-  ctx.lineWidth = 1.5;
+  // Engine nacelles.
+  for (const ey of [-17, 17]) {
+    ctx.fillStyle = '#8fb8d8';
+    ctx.strokeStyle = '#33506e';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-42, ey - 9, 34, 18, 7);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#22384e';
+    ctx.beginPath();
+    ctx.ellipse(-42, ey, 5, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Main hull: long shaded teardrop, nose to the right.
+  const hull = ctx.createLinearGradient(0, -24, 0, 24);
+  hull.addColorStop(0, '#f4f9fd');
+  hull.addColorStop(0.5, '#c3d9ec');
+  hull.addColorStop(1, '#6d93b5');
+  ctx.fillStyle = hull;
+  ctx.strokeStyle = '#33506e';
+  ctx.lineWidth = 2.5;
   ctx.beginPath();
-  ctx.moveTo(16, 0);
-  ctx.lineTo(-10, -9);
-  ctx.lineTo(-6, 0);
-  ctx.lineTo(-10, 9);
+  ctx.moveTo(58, 0);
+  ctx.quadraticCurveTo(34, -20, -6, -21);
+  ctx.lineTo(-34, -15);
+  ctx.lineTo(-38, 0);
+  ctx.lineTo(-34, 15);
+  ctx.lineTo(-6, 21);
+  ctx.quadraticCurveTo(34, 20, 58, 0);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-  // Cockpit + stripe.
+  // Spine stripe, panel lines and cargo pods.
+  ctx.fillStyle = '#ffd166';
+  ctx.fillRect(-34, -4, 58, 8);
+  ctx.strokeStyle = 'rgba(51,80,110,0.55)';
+  ctx.lineWidth = 1.5;
+  for (const px of [-18, 2, 20]) {
+    ctx.beginPath();
+    ctx.moveTo(px, -17);
+    ctx.lineTo(px, 17);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#a8c4de';
+  for (const py of [-14, 14]) {
+    ctx.beginPath();
+    ctx.roundRect(-26, py - 5, 22, 10, 4);
+    ctx.fill();
+  }
+  // Glass cockpit with a highlight, plus a sensor dish on the spine.
+  ctx.fillStyle = '#123a56';
+  ctx.beginPath();
+  ctx.ellipse(30, 0, 17, 11, 0, 0, Math.PI * 2);
+  ctx.fill();
   ctx.fillStyle = '#7fd4ff';
   ctx.beginPath();
-  ctx.arc(6, 0, 3.5, 0, Math.PI * 2);
+  ctx.ellipse(34, -3, 10, 6, -0.25, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = '#ffd166';
-  ctx.fillRect(-8, -2, 6, 4);
+  ctx.strokeStyle = '#dfe9f5';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-8, -20);
+  ctx.lineTo(-14, -34);
+  ctx.stroke();
+  ctx.fillStyle = '#dfe9f5';
+  ctx.beginPath();
+  ctx.ellipse(-16, -36, 9, 4, -0.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#16324a';
+  ctx.font = 'bold 11px "Courier New", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  // Keep the name readable when flying left: flip it with the hull.
+  ctx.save();
+  ctx.translate(-9, 0);
+  if (Math.cos(ship.angle) < 0) ctx.rotate(Math.PI);
+  ctx.fillText('KESTREL', 0, 0);
+  ctx.restore();
   ctx.restore();
   // Invulnerability blink ring.
   if (ship.invuln > 0 && Math.floor(time * 10) % 2 === 0) {
     ctx.strokeStyle = 'rgba(255,255,255,0.6)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.arc(sx, sy, 20, 0, Math.PI * 2);
+    ctx.arc(sx, sy, 62, 0, Math.PI * 2);
     ctx.stroke();
   }
 }
@@ -670,9 +887,10 @@ function drawTitle(ctx, G, W, H) {
     '',
     'W / ↑  thrust      A D / ← →  steer      S / ↓  brake',
     'E  scan pulse      HOLD SPACE  mine nearby asteroid      Q  dock at the station',
+    'L  land on a charted planet — drive the rover, collect samples, L again to lift off',
     'R  rescue tow when out of fuel (−25 cr)      P  pause      M  mute',
     '',
-    'Fuel burns when you thrust. Rocks hurt. The station refuels, buys your ore and patches your hull.',
+    'Gravity bends your course: skim a planet fast for a free slingshot boost. Rocks hurt.',
   ];
   lines.forEach((line, i) => ctx.fillText(line, W / 2, 250 + i * 28));
   const blink = 0.6 + 0.4 * Math.sin(G.world.time * 4);
@@ -713,6 +931,7 @@ function drawVictory(ctx, G, W, H) {
     ['Planets charted', '6 / 6'],
     ['Artifacts recovered', '3 / 3'],
     ['Ore mined', `${G.oreMinedTotal} / ${CFG.oreGoal}`],
+    ['Surface samples', `${G.samplesTotal}`],
     ['Credits banked', `${ship.credits} cr`],
     ['Survey data', `${ship.data}`],
     ['Hull remaining', `${Math.round(ship.hull)}%`],
