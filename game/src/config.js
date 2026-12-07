@@ -5,7 +5,7 @@ export const CFG = {
   canvasH: 720,
   worldRadius: 2500,
   starRadius: 115,
-  shipRadius: 11,
+  shipRadius: 16,
   thrustAccel: 165,
   rotateSpeed: 3.6,
   maxSpeed: 360,
@@ -16,7 +16,7 @@ export const CFG = {
   hullMax: 100,
   scanRange: 470,
   scanCooldown: 3.0,
-  mineRange: 66,
+  mineRange: 98,
   mineTime: 1.1,
   dockRange: 160,
   stationRadius: 22,
@@ -26,6 +26,18 @@ export const CFG = {
   oreGoal: 30,
   artifactGoal: 3,
   startCredits: 40,
+  // Planet gravity and the slingshot (see gravity.js).
+  gravityWellScale: 5.6,
+  gravityStrength: 450000,
+  gravityMaxPull: 48,
+  slingshotZone: 190,
+  slingshotMinSpeed: 85,
+  slingshotBoost: 38,
+  slingshotCooldown: 20,
+  // Scan-then-land surface sampling (see landing.js).
+  landRange: 175,
+  sampleData: 8,
+  samplePrice: 18,
 };
 
 // The six chartable worlds of the Aurelia system, in orbit order.
