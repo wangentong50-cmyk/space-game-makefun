@@ -2,6 +2,7 @@
 // Physics: rotate with Left/Right, thrust with Up, brake with Down, drift otherwise.
 import { CFG } from './config.js';
 import { allAsteroids } from './world.js';
+import { applyPlanetGravity } from './gravity.js';
 
 export function createShip(world) {
   // Start parked just off Meridian Station.
@@ -48,6 +49,8 @@ export function createShip(world) {
     data: 0,
     credits: CFG.startCredits,
     artifacts: 0,
+    samples: 0,
+    gravityPlanet: null,
     thrusting: false,
     invuln: 0,
     dead: false,
@@ -110,6 +113,9 @@ export function updateShip(ship, input, world, G, dt) {
     ship.vx *= f;
     ship.vy *= f;
   }
+
+  // Planet gravity bends the course; a fast tangential skim slingshots.
+  applyPlanetGravity(ship, world, G, dt);
 
   // Gentle drift damping, then integrate and cap speed.
   const drag = Math.exp(-CFG.driftDamp * dt);
