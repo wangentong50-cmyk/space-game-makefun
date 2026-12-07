@@ -1,6 +1,6 @@
 // Starfall Prospector — game loop and state machine.
-// States: title → playing ⇄ paused → gameover / victory → (ENTER) fresh run.
-// ?seed= picks the system (default 7); ?shot=start|orbit|mine|discovery stages a
+// States: title → playing ⇄ surface (landed) ⇄ paused → gameover / victory.
+// ?seed= picks the system (default 7); ?shot=start|landing|mine|discovery stages a
 // deterministic screenshot pose and sets window.__shotReady when it is on screen.
 import { CFG } from './config.js';
 import { createWorld, updateWorld } from './world.js';
@@ -8,6 +8,7 @@ import { createShip, updateShip } from './ship.js';
 import { createInput } from './input.js';
 import { createSfx } from './audio.js';
 import { tryScan, updateMining, tryDock, formatClock } from './scan.js';
+import { tryLandOnPlanet, updateSurfaceRover } from './landing.js';
 import { draw } from './render.js';
 import { stageShot } from './shots.js';
 
@@ -48,6 +49,10 @@ function freshRun() {
     mineProgress: 0,
     mining: null,
     oreMinedTotal: 0,
+    samplesTotal: 0,
+    surface: null,
+    slingshot: null,
+    resumeState: 'playing',
     flash: 0,
     muted: sfx.muted,
     endReason: '',
@@ -105,7 +110,7 @@ function update(dt) {
 
   if (G.state === 'paused') {
     if (input.pressed('KeyP') || input.pressed('Enter')) {
-      G.state = 'playing';
+      G.state = G.resumeState || 'playing';
       sfx.click();
     }
     return;
@@ -116,6 +121,17 @@ function update(dt) {
       sfx.click();
       resetGame();
     }
+    return;
+  }
+
+  // --- landed on a planet surface: drive the rover, collect samples ---
+  if (G.state === 'surface') {
+    G.elapsed += dt;
+    if (G.banner) {
+      G.banner.t += dt;
+      if (G.banner.t >= G.banner.dur) G.banner = null;
+    }
+    updateSurfaceRover(G, input, dt);
     return;
   }
 
@@ -130,25 +146,28 @@ function update(dt) {
   }
 
   if (input.pressed('KeyP')) {
+    G.resumeState = 'playing';
     G.state = 'paused';
     sfx.click();
     return;
   }
   if (input.pressed('KeyE')) tryScan(G);
   if (input.pressed('KeyQ')) tryDock(G);
+  if (input.pressed('KeyL')) tryLandOnPlanet(G);
+  if (G.state !== 'playing') return;
 
   updateShip(G.ship, input, G.world, G, dt);
   updateMining(G, input, dt);
 
   // Engine trail.
   if (G.ship.thrusting) {
-    const bx = G.ship.x - Math.cos(G.ship.angle) * 12;
-    const by = G.ship.y - Math.sin(G.ship.angle) * 12;
+    const bx = G.ship.x - Math.cos(G.ship.angle) * 52;
+    const by = G.ship.y - Math.sin(G.ship.angle) * 52;
     G.particles.push({
       x: bx, y: by,
       vx: -Math.cos(G.ship.angle) * 40 + (Math.random() - 0.5) * 20,
       vy: -Math.sin(G.ship.angle) * 40 + (Math.random() - 0.5) * 20,
-      life: 0.45, max: 0.45, size: 2.5,
+      life: 0.55, max: 0.55, size: 4,
       color: Math.random() < 0.5 ? '#ffb347' : '#ff7a1a',
     });
   }
